@@ -107,7 +107,7 @@ export const mockApi = {
 
   // 2. Registrar un pago (abono o liquidación) en un plazo específico
   async getPagosByProyecto(proyectoId: string | number) {
-    const { data, error } = await supabase
+    const consultar = (codigo: string) => supabase
       .from('pagos')
       .select(`
         *,
@@ -117,12 +117,17 @@ export const mockApi = {
           fecha_pago,
           metodo_pago,
           concepto,
-          observaciones
+          estatus,
+          observaciones${codigo}
         )
       `)
       .eq('credito_id', proyectoId)
       .order('id', { ascending: true });
 
+    let { data, error } = await consultar(', codigo_verificacion');
+    if (error?.code === '42703' && error.message.includes('codigo_verificacion')) {
+      ({ data, error } = await consultar(''));
+    }
     if (error) throw new Error(`Error al obtener plazos: ${error.message}`);
     return data;
   },

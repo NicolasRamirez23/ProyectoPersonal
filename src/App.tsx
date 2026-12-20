@@ -38,6 +38,7 @@ import { NotarySuccessionDetailPage } from './pages/NotarySuccessionDetailPage';
 import { NotaryDocumentInboxPage } from './pages/NotaryDocumentInboxPage';
 import { NotaryPublicRegistrySearchPage } from './pages/NotaryPublicRegistrySearchPage';
 import { IsabiPage } from './pages/IsabiPage';
+import { ReceiptVerificationPage } from './pages/ReceiptVerificationPage';
 
 function AppShell() {
   return <AppLayout><Outlet /></AppLayout>;
@@ -49,6 +50,7 @@ export default function App() {
       <AlertProvider><AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/verificar-recibo/:codigo" element={<ReceiptVerificationPage />} />
           <Route path="/ficha-publica" element={<StudentRecordFormPage publicMode />} />
           <Route path="/fichas/nueva" element={<StudentRecordFormPage publicMode />} />
           <Route element={<ProtectedRoute />}>

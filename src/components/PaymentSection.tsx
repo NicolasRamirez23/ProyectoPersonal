@@ -7,8 +7,7 @@ import { Modal } from './Modal';
 import { useForm } from 'react-hook-form';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { guardarReciboPago } from '../lib/reciboPago';
 import { useAlerts } from './AlertProvider';
 import { 
   CheckCircle2, 
@@ -161,9 +160,9 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
       });
 
       // Disparar descarga al vuelo del recibo PDF oficial
-      generarReciboPDF(montoA_Pagar, data.concept, data.paymentMethod, data.paymentDate, nuevoRecibo.id);
+      void generarReciboPDF(montoA_Pagar, data.concept, data.paymentMethod, data.paymentDate, nuevoRecibo.id, nuevoRecibo.codigo_verificacion);
 
-      setSuccessMessage(`¡Abono de ${formatCurrency(montoA_Pagar)} registrado y comprobante PDF generado con éxito!`);
+      setSuccessMessage(`Abono de ${formatCurrency(montoA_Pagar)} registrado correctamente.`);
       setIsModalOpen(false);
       setPlazoSeleccionado(null);
       await cargarPlazos();
@@ -173,82 +172,15 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
     }
   };
 
-  // Motor Generador del PDF Oficial AvTech
-  const generarReciboPDF = (monto: number, conceptoPago: string, metodo: string, fecha: string, reciboId?: string | number) => {
-    const doc = new jsPDF();
-
-    // Encabezado Corporativo
-    doc.setFillColor(15, 23, 42); 
-    doc.rect(0, 0, 210, 40, 'F');
-    
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(24);
-    doc.text('AvTech', 15, 25);
-    
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    doc.text('COMPROBANTE OFICIAL DE PAGO', 135, 20);
-    if (reciboId) {
-      doc.setFont('helvetica', 'bold');
-      doc.text(`FOLIO RECIBO: #RA-${reciboId}`, 135, 27);
+  const generarReciboPDF = async (
+    monto: number, concepto: string, metodo: string, fecha: string,
+    reciboId?: string | number, codigo?: string,
+  ) => {
+    try {
+      await guardarReciboPago({ monto, concepto, metodo, fecha, reciboId, codigo, cliente: proyecto.cliente_nombre, contrato: proyecto.id });
+    } catch {
+      notify('error', 'No se pudo descargar el recibo', 'Puedes volver a descargarlo desde el historial de abonos.');
     }
-
-    // Datos del Cliente desde el Padrón
-    doc.setTextColor(51, 65, 85);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text('DATOS DEL CLIENTE (PADRÓN):', 15, 55);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.text(`Nombre Completo: ${proyecto.cliente_nombre || 'N/A'}`, 15, 63);
-    doc.text(`Celular de Contacto: ${proyecto.cliente_celular || 'N/A'}`, 15, 69);
-    doc.text(`Referencia Contrato: #${proyecto.id}`, 15, 75);
-
-    // Detalles de Metadata del Recibo
-    doc.setFont('helvetica', 'bold');
-    doc.text('DETALLES DEL MOVIMIENTO:', 125, 55);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Fecha de Aplicación: ${fecha}`, 125, 63);
-    doc.text(`Método Utilizado: ${metodo.toUpperCase()}`, 125, 69);
-
-    // Tabla de Desglose
-    autoTable(doc, {
-      startY: 85,
-      head: [['Descripción / Concepto del Periodo', 'Importe Abonado']],
-      body: [
-        [conceptoPago, formatCurrency(monto)]
-      ],
-      headStyles: { fillColor: [37, 99, 235] },
-      styles: { fontSize: 10, cellPadding: 5 },
-    });
-
-    let finalY = (doc as any).lastAutoTable.finalY + 15;
-    
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.text(`TOTAL RECIBIDO: ${formatCurrency(monto)}`, 130, finalY);
-
-    // Apartado de Firma del Cliente
-    finalY += 35; 
-    doc.setDrawColor(148, 163, 184); 
-    doc.setLineDash([2, 2], 0); 
-    doc.line(65, finalY, 145, finalY); 
-    
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.setTextColor(71, 85, 105);
-    doc.text('Firma de Conformidad del Cliente', 78, finalY + 6);
-    doc.setFontSize(9);
-    doc.text(proyecto.cliente_nombre || '', 75, finalY + 12, { align: 'left' });
-
-    doc.setLineDash([], 0);
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'italic');
-    doc.setTextColor(148, 163, 184);
-    doc.text('Este documento es un comprobante digital de abono emitido instantáneamente por el sistema AvTech.', 15, 285);
-
-    doc.save(`Recibo_AvTech_RA_${reciboId || 'N'}.pdf`);
   };
 
   const mostrandoConceptos = tab === 'conceptos';
@@ -516,8 +448,9 @@ function InstallmentRow({
   const esLiquidado = estatusNormalizado === 'LIQUIDADO';
   const esAbonado = estatusNormalizado === 'ABONADO';
   
-  const recibos = plazo.recibos_abonos || [];
-  const tieneRecibos = recibos.length > 0;
+  const recibos = (plazo.recibos_abonos || []).filter(
+    (recibo: { estatus?: string | null }) => recibo.estatus?.trim().toUpperCase() !== 'CANCELADO',
+  );
 
   const handleCancelClick = (e: React.MouseEvent, recibo: any) => {
     e.stopPropagation();
@@ -641,7 +574,8 @@ function InstallmentRow({
                             recibo.concepto,
                             recibo.metodo_pago,
                             recibo.fecha_pago,
-                            recibo.id
+                            recibo.id,
+                            recibo.codigo_verificacion
                           )}
                           className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-100 rounded-lg transition-all"
                         >
