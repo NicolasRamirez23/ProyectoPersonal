@@ -39,6 +39,10 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
   const { notify } = useAlerts();
   const [plazos, setPlazos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'periodos' | 'conceptos'>('periodos');
+  const [nombreConcepto, setNombreConcepto] = useState('');
+  const [montoConcepto, setMontoConcepto] = useState('');
+  const [creandoConcepto, setCreandoConcepto] = useState(false);
   const [plazoSeleccionado, setPlazoSeleccionado] = useState<any | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -66,6 +70,24 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
     cargarPlazos();
   }, [proyecto.id]);
 
+  const crearConcepto = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nombre = nombreConcepto.trim();
+    const monto = Number(montoConcepto);
+    if (creandoConcepto || !nombre || !Number.isFinite(monto) || monto <= 0) return;
+    setCreandoConcepto(true);
+    try {
+      await mockApi.crearConceptoPago(proyecto.id, nombre, monto);
+      setNombreConcepto('');
+      setMontoConcepto('');
+      await cargarPlazos();
+    } catch (error) {
+      notify('error', 'No se pudo crear el concepto', error instanceof Error ? error.message : 'Inténtalo nuevamente.');
+    } finally {
+      setCreandoConcepto(false);
+    }
+  };
+
   const onPayClick = (e: React.MouseEvent, plazo: any, index: number) => {
     e.stopPropagation(); 
     setPlazoSeleccionado(plazo);
@@ -77,7 +99,9 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
     const tipoOriginal = plazo.tipo_pago?.toUpperCase() || 'MENSUAL';
     let conceptoSugerido = '';
 
-    if (tipoOriginal === 'ENGANCHE') {
+    if (plazo.nombre_concepto) {
+      conceptoSugerido = plazo.nombre_concepto;
+    } else if (tipoOriginal === 'ENGANCHE') {
       conceptoSugerido = 'PAGO DE ENGANCHE / DEPÓSITO INICIAL';
     } else {
       conceptoSugerido = `PAGO ${tipoOriginal} - PERIODO #${index + 1} ${plazo.fecha_vencimiento}`;
@@ -227,7 +251,9 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
     doc.save(`Recibo_AvTech_RA_${reciboId || 'N'}.pdf`);
   };
 
-  const totalAportado = plazos.reduce((acc, item) => acc + Number(item.monto_pagado || 0), 0);
+  const mostrandoConceptos = tab === 'conceptos';
+  const cargosVisibles = plazos.filter((plazo) => Boolean(plazo.nombre_concepto) === mostrandoConceptos);
+  const totalAportado = cargosVisibles.reduce((acc, item) => acc + Number(item.monto_pagado || 0), 0);
 
   return (
     <div className="space-y-6">
@@ -251,19 +277,34 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
         )}
       </AnimatePresence>
 
+      <div className="flex gap-2 border-b border-slate-200" aria-label="Vista del historial de pagos">
+        {(['periodos', 'conceptos'] as const).map((vista) => (
+          <button key={vista} type="button" aria-pressed={tab === vista} onClick={() => setTab(vista)}
+            className={cn('border-b-2 px-4 py-2 font-semibold text-sm', tab === vista ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600')}>
+            {vista === 'periodos' ? 'Periodos' : 'Conceptos'}
+          </button>
+        ))}
+      </div>
+      {mostrandoConceptos && (
+        <form onSubmit={crearConcepto} className="grid gap-3 sm:grid-cols-[1fr_9rem_auto] sm:items-end">
+          <Input label="Nombre del concepto" required maxLength={120} value={nombreConcepto} onChange={(e) => setNombreConcepto(e.target.value)} />
+          <Input label="Monto ($)" required type="number" min="0.01" step="0.01" value={montoConcepto} onChange={(e) => setMontoConcepto(e.target.value)} />
+          <Button type="submit" isLoading={creandoConcepto} disabled={!nombreConcepto.trim()}>Agregar</Button>
+        </form>
+      )}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <h3 className="font-semibold text-slate-800 flex items-center gap-2">
               <Receipt className="h-5 w-5 text-blue-600" />
-              Estructura de Plazos y Control de Abonos
+              {mostrandoConceptos ? 'Conceptos y abonos' : 'Estructura de Plazos y Control de Abonos'}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Total Acumulado Pagado: <span className="font-bold text-emerald-600 text-sm">{formatCurrency(totalAportado)}</span>
             </p>
           </div>
           <span className="text-xs font-medium text-slate-500 uppercase tracking-wider bg-slate-200/60 px-2.5 py-1 rounded-full align-self-start sm:align-self-auto">
-            {plazos.length} Periodos Evaluados
+            {cargosVisibles.length} {mostrandoConceptos ? 'conceptos' : 'periodos'}
           </span>
         </div>
 
@@ -272,12 +313,12 @@ export function PaymentSection({ proyecto }: PaymentSectionProps) {
             <div className="p-6 text-center text-slate-400 text-sm flex items-center justify-center gap-2">
               <Clock className="h-4 w-4 animate-spin text-blue-500" /> Cargando desglose de plazos...
             </div>
-          ) : plazos.length === 0 ? (
+          ) : cargosVisibles.length === 0 ? (
             <div className="p-6 text-center text-slate-400 text-sm">
-              No se han encontrado plazos de pago vinculados a este proyecto.
+              {mostrandoConceptos ? 'Aún no hay conceptos de pago.' : 'No se han encontrado plazos de pago vinculados a este proyecto.'}
             </div>
           ) : (
-            plazos.map((plazo, index) => (
+            cargosVisibles.map((plazo, index) => (
               <InstallmentRow 
                 key={plazo.id}
                 plazo={plazo}
@@ -522,12 +563,12 @@ function InstallmentRow({
           <div>
             <p className="text-sm font-bold text-slate-800 uppercase tracking-wide">
               {/* 🌟 Muestra el tipo original guardado (SEMANAL, QUINCENAL, MENSUAL, ENGANCHE) */}
-              {plazo.tipo_pago?.toUpperCase() === 'ENGANCHE' 
+              {plazo.nombre_concepto || (plazo.tipo_pago?.toUpperCase() === 'ENGANCHE'
                 ? 'Enganche / Depósito Inicial' 
                 : `${plazo.tipo_pago?.toUpperCase() || 'MENSUAL'} #${index + 1}`
-              }
+              )}
             </p>
-            <p className="text-xs text-slate-400">Vence: {plazo.fecha_vencimiento}</p>
+            {!plazo.nombre_concepto && <p className="text-xs text-slate-400">Vence: {plazo.fecha_vencimiento}</p>}
           </div>
         </div>
 
@@ -564,7 +605,7 @@ function InstallmentRow({
           >
             <div className="pt-2 border-t border-slate-150 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Recibos Emitidos en el Periodo ({recibos.length})</p>
+                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Recibos emitidos ({recibos.length})</p>
               </div>
 
               {recibos.length === 0 ? (

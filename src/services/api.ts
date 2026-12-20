@@ -127,7 +127,35 @@ export const mockApi = {
     return data;
   },
 
-  // 2. Insertar el abono real en tu tabla 'recibos_abonos'
+  async crearConceptoPago(proyectoId: number, nombre: string, monto: number) {
+    const { data: proyecto, error: proyectoError } = await supabase
+      .from('proyectos')
+      .select('tipo_pago')
+      .eq('id', proyectoId)
+      .single();
+    if (proyectoError) throw new Error(proyectoError.message);
+
+    const { error } = await supabase.from('pagos').insert({
+      credito_id: proyectoId,
+      nombre_concepto: nombre.trim(),
+      tipo_pago: proyecto.tipo_pago,
+      fecha_vencimiento: new Date().toISOString().slice(0, 10),
+      monto_total: monto,
+      monto_pagado: 0,
+      estatus: 'PENDIENTE',
+    });
+    if (error?.code === 'PGRST204') {
+      throw new Error('La creación de conceptos todavía no está habilitada en la base de datos.');
+    }
+    if (error) throw new Error(error.message);
+  },
+
+  async updateAbonoEstatus(id: number, estatus: 'CANCELADO') {
+    const { error } = await supabase.from('recibos_abonos')
+      .update({ estatus }).eq('id', id).select('id').single();
+    if (error) throw new Error(error.message);
+  },
+
   async registrarReciboAbono(payload: {
     mensualidad_id: number;
     monto_abonado: number;
